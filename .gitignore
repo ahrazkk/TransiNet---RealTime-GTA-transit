@@ -72,7 +72,7 @@ desktop.ini
 .cursorignore
 .cursorindexingignore
 
-# ─── AI workspace (local dev tools, not project code) ────────────────────────
+
 .claude/
 
 # ─── Misc ────────────────────────────────────────────────────────────────────

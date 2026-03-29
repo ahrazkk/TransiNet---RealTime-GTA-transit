@@ -1,137 +1,178 @@
-# Public Transit Optimization & Tracking System
+# TransitNET — Technical Documentation
 
-This document outlines the architecture, data flow, and components of the **Public Transit Optimization & Tracking System**. 
-
-The system is designed as an enterprise-grade, event-driven microservices architecture that ingests real-time vehicle telemetry, archives historical data, performs machine learning (AI) predictions for route optimization, and broadcasts live updates to a modern Material Design React dashboard.
+Extended technical reference for the Public Transit Optimization & Tracking System. For setup instructions and architecture overview, see [README.md](./README.md).
 
 ---
 
-## 🏗️ High-Level Architecture
+## Technology Stack
 
-The project is divided into **four Python backend microservices**, **three databases/message brokers**, and **one React frontend**. All backend components are fully containerized using Docker Compose.
-
-### Tech Stack
-* **Backend:** Python 3.11, FastAPI, gRPC, Protocol Buffers, Pika (RabbitMQ), Scikit-Learn (AI), Pandas, Psycopg2, Motor.
-* **Frontend:** React 18, Vite, Material-UI (MUI), React-Router-DOM, React-Leaflet / CARTO Maps.
-* **Infrastructure:** Docker, Docker Compose, RabbitMQ, MongoDB, PostgreSQL.
-
----
-
-## 🔌 Microservices Breakdown
-
-### 1. Vehicle Tracking Service (The Simulator / Ingestion)
-* **Role:** Simulates the real-world transit fleet (buses, trains).
-* **Action:** Generates telemetry (latitude, longitude, speed, occupancy status, route ID).
-* **Output:** Publishes these payloads into a **RabbitMQ** `transit_updates` queue at a high frequency.
-
-### 2. Transit Data Service (The Data Lake)
-* **Role:** The historian and internal data provider.
-* **Action:** Consumes the live streams from RabbitMQ and permanently archives the raw telemetry into **MongoDB** for historical audits.
-* **Output:** Hosts a **gRPC Subsystem Server**. When other internal microservices need data (e.g., "Give me the last 100 vehicle positions"), they query this service via incredibly fast gRPC channels.
-
-### 3. Scheduler Service (The AI / ML Engine)
-* **Role:** The brain of the operation.
-* **Action:** Periodically requests recent vehicle movement data over **gRPC** from the Data Service.
-* **Machine Learning:** Transforms the data into Pandas DataFrames and runs it through a **Scikit-Learn RandomForestRegressor**. It predicts route congestion, delays, and necessary re-routing.
-* **Output:** Inserts the optimization recommendations securely into a highly structured **PostgreSQL** relational database.
-
-### 4. API Gateway (The Frontend Bridge)
-* **Role:** The edge server handling all client (browser) requests.
-* **Action:** Connects to RabbitMQ to listen in on the live data stream. 
-* **Output:** Opens a **FastAPI WebSocket** (`ws://localhost:8000/ws/tracking`) so the frontend can maintain a persistent, bidirectional connection for live dashboard updates. Also provides REST endpoints for historical fetching.
+| Layer | Technology | Version | Purpose |
+|-------|-----------|---------|---------|
+| Frontend Framework | React | 19 | Component-based UI |
+| Build Tool | Vite | 8 | Fast dev server with HMR |
+| UI Library | Material UI (MUI) | 7 | Dark theme, component system |
+| 3D Map Engine | deck.gl + MapLibre GL | 9 / 4 | WebGL vehicle rendering, 3D tilted map |
+| Charts | Recharts | 2 | Data visualization |
+| Animations | Framer Motion | 11 | Page transitions, scroll effects |
+| Backend Framework | FastAPI | 0.135+ | Async REST + WebSocket |
+| Message Broker | RabbitMQ | 3 | Pub/Sub event streaming |
+| Document Database | MongoDB | 7 | Telemetry storage |
+| Relational Database | PostgreSQL | 15 | ML predictions, schedules |
+| Inter-Service RPC | gRPC + Protocol Buffers | proto3 | Fast binary data transfer |
+| ML Pipeline | Scikit-Learn | 1.x | RandomForestRegressor |
+| Containerization | Docker Compose | 3.8 | Multi-container orchestration |
 
 ---
 
-## 💻 Frontend Dashboard (React + Material-UI)
+## API Reference
 
-The UI is managed via Vite & React and styled under a high-end "Google AI Operations Center" design language using MUI's dark mode. 
+### REST Endpoints (API Gateway — port 8000)
 
-* **App Shell (`App.jsx`):** Provides a persistent left-hand navigation drawer and top pulse-indicator bar.
-* **Live Map (`Map.jsx`):** A Leaflet integration mapped with dark-mode CARTO styles. Markers subscribe directly to the API Gateway WebSocket and slide around the map in real-time. Statistics auto-calculate overloaded vehicles.
-* **AI Trends (`Trends.jsx`):** Visualizes the predictions written by the Scheduler Service's RandomForest ML pipeline.
-* **Historical Logs (`Historical.jsx`):** An MUI DataGrid querying the MongoDB data lake via the API Gateway REST proxy.
-* **Administration (`Admin.jsx`):** A control center for toggling ML states, simulation generators, and verifying Postgres/Mongo/RabbitMQ connection integrity.
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/historical/` | Paginated historical telemetry. Query params: `page`, `per_page`, `filters` (JSON: `route_id`, `vehicle_id`) |
+| GET | `/api/predictions/` | ML predictions from PostgreSQL |
+| GET | `/api/health/` | Infrastructure connectivity status (MongoDB, PostgreSQL, RabbitMQ) |
+| GET | `/api/stats/` | Aggregate statistics (total records, vehicle counts, collection sizes) |
+| GET | `/api/routes/shapes/` | Route geographic shapes from historical data |
+| GET | `/api/routes/{route_id}/analytics/` | Per-route analytics (vehicle count, avg speed, occupancy distribution) |
+| GET | `/api/alerts/` | System alerts (crowding, speed anomalies, stale data) |
+| GET | `/api/heatmap/` | Geographic density data for heatmap rendering |
+| WS | `/api/ws/live` | WebSocket — streams `{ type: "live_update", vehicles: [...] }` |
 
----
+### gRPC Interface (Transit Data Service — port 50051)
 
-## 🌊 Data Flow Example (From Bus to Browser)
+Defined in `protos/transit.proto`:
 
-Here is a step-by-step example of how a single bus's movement navigates the entire cluster within split seconds:
+```protobuf
+service TransitData {
+    rpc GetHistoricalData (HistoricalRequest) returns (HistoricalResponse);
+}
 
-1. **Generation:** 
-   The *Vehicle Tracking Service* determines Bus #101 moved 5 meters forward and has a "STANDING ROOM ONLY" occupancy.
-2. **Messaging:** 
-   The service bundles this into JSON and fires it into **RabbitMQ**.
-3. **Branch 1 - Archiving:** 
-   The *Transit Data Service* pulls the message from RabbitMQ and saves `{bus: 101, lat: 40.7, lng: -74.0, time: 10:00AM}` into **MongoDB**.
-4. **Branch 2 - AI Optimization:** 
-   The *Scheduler Service* asks for recent data via **gRPC**. It feeds Bus 101's data into the **Scikit-Learn RandomForest** model. The model determines this route is going to bottleneck in 15 minutes. An alert is generated and saved to **PostgreSQL**.
-5. **Branch 3 - Live UI Streaming:** 
-   The *API Gateway* pulls the same message from RabbitMQ and instantly broadcasts it out over a **WebSocket**. 
-6. **Rendering:** 
-   Your browser's React *Map* component receives the WebSocket JSON, immediately updates the React State, and smooth-pans Bus #101's icon on the dark map, while flashing a warning icon because the occupancy is packed!
+message HistoricalRequest {
+    string route_id = 1;
+    int32 days_back = 2;
+}
 
----
-
-## 🚀 How to Run the Distributed System
-
-Because the entire backend infrastructure is mapped in docker-compose, booting the 7-container cluster is incredibly simple:
-
-### 1. Boot Backend Infrastructure
-```bash
-# In the root of the project
-docker-compose up -d --build
-```
-*This spins up RabbitMQ, PostgreSQL, MongoDB, the Gateway, Tracker, Scheduler, and Data Services.*
-
-### 2. Boot Frontend UI
-```bash
-cd Frontend/transit-app
-npm install  # (If not already installed)
-npm run dev
+message HistoricalResponse {
+    repeated TelemetryData records = 1;
+}
 ```
 
-### 3. Access Limits
-* **React Frontend Dashboard:** `http://localhost:5177` (or provided Vite port)
-* **API Gateway (Swagger UI):** `http://localhost:8000/docs`
-* **RabbitMQ Admin UI:** `http://localhost:15672` (guest / guest)
-* **PostgreSQL Port:** `5432`
-* **MongoDB Port:** `27017`
+Used internally by the Scheduler Service to fetch bulk historical records for ML training. gRPC was chosen over REST here because it transfers thousands of records as compressed binary protobuf — significantly faster for inter-service bulk data.
 
 ---
 
-## ⚠️ Known Issues, Hardships & Troubleshooting History
+## Data Models
 
-Throughout the development and integration of the various microservices and the Vite frontend, several architectural backend-to-frontend UI data-pipeline integration bugs were found. If you are a new developer or AI taking over this codebase, **please read this section carefully** as it details the root causes of prior data flow / tracking failures.
+### MongoDB: `live_vehicles` collection
 
-### 1. The "Trafalgar/Oakville" Data Leak & Port 8000 Conflict
-* **The Symptom:** The frontend UI (Historical Logs) was mysteriously showing "Trafalgar/Oakville" data instead of the live Toronto Transit Commission (TTC) data that the Docker backend was supposedly pulling.
-* **The Root Cause:** A zombie local Python/Django mock server from an earlier prototype the user built was running natively in the background on Windows on port `127.0.0.1:8000` returning fake bus data. Concurrently, our new Docker API Gateway was running on `0.0.0.0:8000` pulling real TTC logic. The Vite Proxy (`vite.config.js`) was configured to route `/requests` to `127.0.0.1`, intercepting the Docker container entirely and hitting the old mock server.
-* **The Current State / Fix:** The proxy configuration in `vite.config.js` was updated to target `http://localhost:8000` (which prioritizes Docker), but manual process termination (`Stop-Process -Id <pid>`) may be continually required if the user accidentally launches native python testing servers that grab port 8000 again.
+Stores the latest known state of each vehicle. Upserted on `(vehicle_id, agency)`.
 
-### 2. Live Map Not Showing Buses (The San Francisco Bug)
-* **The Symptom:** Even when the backend successfully streamed real TTC bus coordinates (e.g., `43.7, -79.42`) via WebSockets to the React frontend, the map appeared completely empty.
-* **The Root Cause:** The `react-leaflet` `MapContainer` was originally hardcoded to open with `center={[37.7749, -122.4194]}` (San Francisco). Because Toronto is physically located thousands of miles away, the buses were correctly rendering underneath, but totally off-screen for the user!
-* **The Current State / Fix:** The default load coordinates in `Map.jsx` were repointed to Toronto (`[43.7, -79.42]`).
+```json
+{
+    "vehicle_id": "4712",
+    "agency": "TTC",
+    "route_id": "504",
+    "coordinates": { "latitude": 43.6532, "longitude": -79.3832 },
+    "speed": 8.5,
+    "occupancy_status": "FEW_SEATS_AVAILABLE",
+    "recorded_at": "2026-03-29T14:32:00Z"
+}
+```
 
-### 3. WebSocket Schema & Coordinate Extraction Mismatch
-* **The Symptom:** React was silently failing to populate the `vehicles` live tracking dictionary when receiving WebSocket updates, complaining about `undefined` coordinates in the Console.
-* **The Root Cause:** There were two structural disconnects between the Python Microservice and React:
-  1. Frontend expected a flat payload object from the WS, but the Gateway was actually broadcasting an array nested inside an event wrapper: `{ "type": "live_update", "vehicles": [{...}] }`.
-  2. Frontend expected `vehicle.latitude`, but the `gtfs-realtime-bindings` protobuf conversion was actually translating the GTFS payload to nested keys like `vehicle.coordinates.latitude`.
-* **The Current State / Fix:** `Map.jsx` was rewritten to deeply unpack `data.vehicles` and access coordinates using optional chaining `vehicle.coordinates?.latitude`.
+### MongoDB: `historical_telemetry` collection
 
-### 4. Occupancy Status UI Crashing (String vs. Int Enum)
-* **The Symptom:** The `.includes()` function in `Historical.jsx` crashed the Vite UI dev server completely when trying to assign warning colors for crowded buses.
-* **The Root Cause:** The TTC GTFS stream sometimes outputs occupancy statuses as String Enums (e.g., `"STANDING_ROOM_ONLY"`), but normally defaults to raw integer ID markers (e.g., `0`, `1`, `5`). React called `.includes()` directly on an Integer which raises a Fatal Type Error.
-* **The Current State / Fix:** We patched a local safety validation parsing rule in `Historical.jsx` to forcefully convert `occupancy_status` inputs to heavily-casted Javascript `String()` values before conditional formatting, checking against both the word inputs AND strings of the number inputs (`"0"`, `"1"`).
+Append-only archive of every vehicle update received. Indexed on `recorded_at` and `route_id`.
 
-### 5. Persistent Live Data Flaking & WSS Drops
-* **The Symptom:** WebSockets often refuse to connect outright, or the UI tracking map will spin without population, even though the REST APIs (like Historical.jsx) work perfectly and populate real data.
-* **Current State:** Due to local Windows constraints, competing Node background scripts, and Docker bridge interference, pure WebSockets directly to `ws://localhost:8000/api/ws/live` are structurally brittle on the local host. Sometimes the pipeline randomly drops.
+### PostgreSQL: `optimized_dispatch_schedules` table
+
+| Column | Type | Description |
+|--------|------|-------------|
+| id | SERIAL | Primary key |
+| route_id | VARCHAR | Transit route identifier |
+| predicted_occupancy | FLOAT | ML-predicted occupancy (0.0–1.0) |
+| recommended_action | VARCHAR | `increase_frequency` / `normal` / `reduce_frequency` |
+| prediction_time | TIMESTAMP | When the prediction was generated |
+| model_accuracy | FLOAT | R-squared score of the model that produced this prediction |
 
 ---
-**CRITICAL ADVICE TO NEXT AI AGENT OR DEVELOPER:** 
-If the user complains that "Data is wrong", "Trafalgar is showing up instead of Toronto", or "The live tracking Map doesn't show any buses!", **always assume port 8000 is locally compromised**. 
 
-Before editing React or destroying Backend Code, immediately run `netstat -ano | findstr 8000` via Windows Powershell to identify lingering native Python instances stealing the FastAPI proxy loop instead of Docker!
+## Frontend Architecture
+
+### Routing
+
+| Path | Component | Data Source |
+|------|-----------|-------------|
+| `/` | Landing.jsx | Static + `/api/stats/` |
+| `/map` | Map.jsx | WebSocket `/api/ws/live` |
+| `/historical` | Historical.jsx | `/api/historical/` |
+| `/trends` | Trends.jsx | `/api/predictions/` |
+| `/routes` | RouteExplorer.jsx | `/api/routes/` |
+| `/compare` | Compare.jsx | `/api/routes/{id}/analytics/` |
+| `/analytics` | Analytics.jsx | `/api/stats/` + `/api/historical/` |
+| `/admin` | Admin.jsx | `/api/health/` |
+
+### Live Map Stack
+
+The map page uses a WebGL rendering pipeline:
+
+```
+deck.gl (DeckGL wrapper)
+  ├── ScatterplotLayer  — vehicle dots (core, colored by agency)
+  ├── ScatterplotLayer  — vehicle glow (larger, semi-transparent)
+  ├── PathLayer         — route shapes (when overlay enabled)
+  ├── PathLayer         — selected vehicle trail (dashed)
+  └── HeatmapLayer      — vehicle density (when overlay enabled)
+        │
+        └── MapLibre GL base map
+              └── CARTO Dark Matter vector tiles
+              └── 3D building extrusion layer (fill-extrusion, zoom 13+)
+```
+
+### WebSocket Hook
+
+`useWebSocket.js` implements auto-reconnecting WebSocket with:
+- Exponential backoff (1s → 2s → 4s → ... → 30s max)
+- Heartbeat ping every 20 seconds
+- Clean unmount disconnection
+- State enum: `CONNECTING`, `OPEN`, `CLOSED`
+
+---
+
+## Docker Networking
+
+All services communicate over Docker's internal bridge network using container hostnames:
+
+```
+vehicle_tracking  ──▶  rabbitmq          (hostname: rabbitmq)
+transit_data      ──▶  rabbitmq          (hostname: rabbitmq)
+transit_data      ──▶  mongodb           (hostname: mongodb)
+api_gateway       ──▶  rabbitmq          (hostname: rabbitmq)
+api_gateway       ──▶  mongodb           (hostname: mongodb)
+api_gateway       ──▶  postgres          (hostname: postgres)
+scheduler_service ──▶  transit_data      (hostname: transit_data, gRPC port 50051)
+scheduler_service ──▶  postgres          (hostname: postgres)
+scheduler_service ──▶  mongodb           (hostname: mongodb)
+```
+
+Service startup order is enforced by `depends_on` with `condition: service_healthy`. Each infrastructure service has a healthcheck that validates actual readiness, not just container start.
+
+---
+
+## GTFS-RT Feed Details
+
+The Vehicle Tracking Service consumes [GTFS Realtime](https://gtfs.org/realtime/) Protocol Buffer feeds:
+
+| Agency | Feed URL |
+|--------|----------|
+| TTC (Toronto Transit Commission) | `https://bustime.ttc.ca/gtfsrt/vehicles` |
+
+The feed returns a `FeedMessage` protobuf containing `FeedEntity` objects, each wrapping a `VehiclePosition` with:
+- `vehicle.id` — unique vehicle identifier
+- `position.latitude` / `position.longitude` — GPS coordinates
+- `position.speed` — meters per second
+- `trip.route_id` — transit route (when available)
+- `occupancy_status` — enum: EMPTY, MANY_SEATS, FEW_SEATS, STANDING, CRUSHED_STANDING, FULL
+
+When the `trip` field is absent (common in TTC data), the service falls back to `vehicle.label` for route identification.
