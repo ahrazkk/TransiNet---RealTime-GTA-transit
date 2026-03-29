@@ -28,3 +28,38 @@ export async function getStats() {
     const response = await req.get('/stats/')
     return response.data
 }
+
+export async function getRoutes() {
+    const response = await req.get('/routes/')
+    return response.data
+}
+
+export async function getRouteShape(routeId) {
+    const response = await req.get(`/routes/${routeId}/shape`)
+    return response.data
+}
+
+export async function getRouteAnalytics(routeId, days = 7) {
+    const response = await req.get(`/routes/${routeId}/analytics`, { params: { days } })
+    return response.data
+}
+
+export async function getAnalyticsOverview(days = 7) {
+    const response = await req.get('/analytics/overview', { params: { days } })
+    return response.data
+}
+
+export async function getHeatmapData(hours = 6) {
+    const response = await req.get('/heatmap/', { params: { hours } })
+    return response.data
+}
+
+export async function getAlerts() {
+    const response = await req.get('/alerts/')
+    return response.data
+}
+
+export async function getAllRouteShapes() {
+    const response = await req.get('/routes/shapes/all')
+    return response.data
+}

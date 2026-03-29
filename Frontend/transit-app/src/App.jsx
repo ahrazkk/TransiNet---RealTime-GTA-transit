@@ -5,6 +5,9 @@ import MapIcon from '@mui/icons-material/Map';
 import HistoryIcon from '@mui/icons-material/History';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import SettingsIcon from '@mui/icons-material/Settings';
+import AltRouteIcon from '@mui/icons-material/AltRoute';
+import InsightsIcon from '@mui/icons-material/Insights';
+import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import DirectionsTransitIcon from '@mui/icons-material/DirectionsTransit';
 
 import { Map } from './pages/Map';
@@ -12,6 +15,9 @@ import { Historical } from './pages/Historical';
 import { Trends } from './pages/Trends';
 import { Admin } from './pages/Admin';
 import { Landing } from './pages/Landing';
+import { RouteExplorer } from './pages/RouteExplorer';
+import { Analytics } from './pages/Analytics';
+import { Compare } from './pages/Compare';
 
 const theme = createTheme({
   typography: {
@@ -52,6 +58,9 @@ const W = 220;
 
 const items = [
   { text: 'Tracking', icon: <MapIcon sx={{ fontSize: 18 }} />, path: '/map' },
+  { text: 'Routes', icon: <AltRouteIcon sx={{ fontSize: 18 }} />, path: '/routes' },
+  { text: 'Analytics', icon: <InsightsIcon sx={{ fontSize: 18 }} />, path: '/analytics' },
+  { text: 'Compare', icon: <CompareArrowsIcon sx={{ fontSize: 18 }} />, path: '/compare' },
   { text: 'Predictions', icon: <TrendingUpIcon sx={{ fontSize: 18 }} />, path: '/trends' },
   { text: 'Logs', icon: <HistoryIcon sx={{ fontSize: 18 }} />, path: '/historical' },
   { text: 'System', icon: <SettingsIcon sx={{ fontSize: 18 }} />, path: '/admin' },
@@ -133,6 +142,9 @@ function Shell() {
           <Route path="/map" element={<Map />} />
           <Route path="/historical" element={<Historical />} />
           <Route path="/trends" element={<Trends />} />
+          <Route path="/routes" element={<RouteExplorer />} />
+          <Route path="/analytics" element={<Analytics />} />
+          <Route path="/compare" element={<Compare />} />
           <Route path="/admin" element={<Admin />} />
         </Routes>
       </Box>

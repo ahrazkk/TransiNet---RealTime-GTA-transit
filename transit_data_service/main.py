@@ -21,6 +21,8 @@ history_collection = db['historical_telemetry']
 live_collection.create_index([("vehicle_id", ASCENDING), ("agency", ASCENDING)], unique=True)
 history_collection.create_index([("timestamp", ASCENDING)])
 history_collection.create_index([("route_id", ASCENDING)])
+history_collection.create_index([("route_id", ASCENDING), ("timestamp", ASCENDING)])
+history_collection.create_index([("route_id", ASCENDING), ("vehicle_id", ASCENDING), ("timestamp", ASCENDING)])
 
 def callback(ch, method, properties, body):
     try:

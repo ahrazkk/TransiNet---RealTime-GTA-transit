@@ -16,6 +16,11 @@ TRANSIT_FEEDS = [
         "name": "Toronto Transit Commission",
         "url": "https://bustime.ttc.ca/gtfsrt/vehicles",
     },
+    {
+        "agency": "MiWay",
+        "name": "Mississauga Transit",
+        "url": "https://www.miapp.ca/GTFS_RT/Vehicle/VehiclePositions.pb",
+    },
 ]
 
 # GTFS-RT occupancy status enum mapping
