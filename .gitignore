@@ -1,0 +1,15 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.sqlite3
+db.sqlite3
+.env
+.DS_Store
+*.log
+
+# Firebase/service account or other local secret json files
+*-firebase-adminsdk-*.json
+*service-account*.json
+public-transport-fc0dc-firebase-adminsdk-fbsvc-667727f5b1.json
