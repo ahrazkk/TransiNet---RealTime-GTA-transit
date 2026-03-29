@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package transit;
+
+// The service interface hosted by the Transit Data Service
+service TransitData {
+    // Allows the Scheduler Service to quickly ask for bulk historical records
+    rpc GetHistoricalData (HistoricalRequest) returns (HistoricalResponse) {}
+}
+
+// The request payload sent by the Scheduler Service
+message HistoricalRequest {
+    string route_id = 1;
+    int32 days_back = 2;
+}
+
+// A single row of data from MongoDB
+message TelemetryData {
+    string vehicle_id = 1;
+    string timestamp = 2;
+    string occupancy_status = 3;
+    string route_id = 4;
+}
+
+// The bulk response returned to the Scheduler Service
+message HistoricalResponse {
+    repeated TelemetryData records = 1;
+}

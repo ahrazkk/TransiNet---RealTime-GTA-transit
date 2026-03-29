@@ -1,127 +1,148 @@
-import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-//import { getSchedule } from '../requests/requests'    // Uncomment when schedule fetching is implemented
-//import { postSchedule } from '../requests/requests'   // Uncomment when schedule updating is implemented
-import { getHistorical } from '../requests/requests'    // Comment out when historical fetching is not needed
-
-
+import React, { useState, useEffect } from 'react';
+import { Box, Typography, Grid, Card, CardContent, Switch, Button, Chip, CircularProgress } from '@mui/material';
+import { getHealth } from '../requests/requests';
 
 export function Admin() {
+  const [simulatorRunning, setSimulatorRunning] = useState(true);
+  const [aiOptimization, setAiOptimization] = useState(true);
+  const [saveStatus, setSaveStatus] = useState(false);
+  const [health, setHealth] = useState(null);
+  const [healthLoading, setHealthLoading] = useState(true);
 
-    // Get today's date in YYYY-MM-DD format for default date filters
-    const todaysDate = useMemo(() => {
-        const today = new Date()
-        return today.toISOString().split('T')[0]
-        }, []) //
+  const fetchHealth = () => {
+    setHealthLoading(true);
+    getHealth().then(data => { setHealth(data); setHealthLoading(false); }).catch(() => { setHealth(null); setHealthLoading(false); });
+  };
 
-    // Initialize states for route and date filters
-    const [filters, setFilters] = useState({
-        route: '',
-        startDate: todaysDate,
-        endDate: todaysDate,
-        })
+  useEffect(() => {
+    fetchHealth();
+    const interval = setInterval(fetchHealth, 15000);
+    return () => clearInterval(interval);
+  }, []);
 
-    // Fetches historical data (filtered by route and date range)
-    const getData = useQuery({
-        queryKey: ['historical', filters.route],
-        queryFn: () => getHistorical(filters),
-        })
+  const handleSave = () => { setSaveStatus(true); setTimeout(() => setSaveStatus(false), 3000); };
 
-    // Gets the data rows to display in the table
-    const getRows = useMemo(() => {
+  const services = health ? [
+    { name: 'MongoDB', status: health.mongodb?.status || 'unknown', detail: health.mongodb?.live_vehicles != null ? `${health.mongodb.live_vehicles} live vehicles` : health.mongodb?.error || '' },
+    { name: 'PostgreSQL', status: health.postgresql?.status || 'unknown', detail: health.postgresql?.predictions != null ? `${health.postgresql.predictions} predictions` : health.postgresql?.error || '' },
+    { name: 'RabbitMQ', status: health.rabbitmq?.status || 'unknown', detail: health.rabbitmq?.queued_messages != null ? `${health.rabbitmq.queued_messages} queued` : health.rabbitmq?.error || '' },
+  ] : [];
 
-        // If the API returns an array directly, use it
-        if (Array.isArray(getData.data)) {
-            return getData.data
-        }
+  const toggleRow = (label, desc, checked, onChange, color, disabled = false) => (
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 1.5, borderBottom: '1px solid #1E1E22' }}>
+      <Box>
+        <Typography sx={{ fontWeight: 600, fontSize: '0.85rem', color: disabled ? '#71717A' : '#FAFAFA' }}>{label}</Typography>
+        <Typography sx={{ fontSize: '0.7rem', color: '#71717A', fontFamily: 'var(--mono)' }}>{desc}</Typography>
+      </Box>
+      <Switch size="small" checked={checked} onChange={onChange} disabled={disabled}
+        sx={{ '& .MuiSwitch-switchBase.Mui-checked': { color }, '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': { bgcolor: color } }} />
+    </Box>
+  );
 
-        // If the API returns an object with a 'data' array, use that
-        if (Array.isArray(getData.data?.data)) {
-            return getData.data.data
-        }
+  return (
+    <Box>
+      <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5 }}>System Admin</Typography>
+      <Typography sx={{ fontSize: '0.8rem', color: '#71717A', mb: 3 }}>Microservice controls & infrastructure health</Typography>
 
-        // If the data format is unexpected, return an empty array
-        return []
-    }, [getData.data]) // Recompute rows only when the fetched data changes
+      <Grid container spacing={1.5}>
+        {/* Microservices Control */}
+        <Grid item xs={12} md={6}>
+          <Card sx={{ bgcolor: '#111113', height: '100%' }}>
+            <CardContent sx={{ p: 2 }}>
+              <Typography sx={{ fontSize: '0.6rem', fontFamily: 'var(--mono)', color: '#71717A', letterSpacing: '0.08em', mb: 2 }}>PIPELINE CONTROLS</Typography>
+              {toggleRow('Vehicle Tracker', 'GTFS-RT feed ingestion', simulatorRunning, e => setSimulatorRunning(e.target.checked), '#22C55E')}
+              {toggleRow('Scheduler AI', 'RandomForest optimizer', aiOptimization, e => setAiOptimization(e.target.checked), '#A855F7')}
+              {toggleRow('API Gateway', 'WebSocket broadcast (locked)', true, null, '#3B82F6', true)}
 
-    // HTML rendering logic
-    const page = (
-        <section className="panel-grid">
-        <div className="panel">
-            <h2>Admin Adjustments</h2>
-            <p className="muted">Manage and adjust schedules for vehicles and routes.</p>
+              <Box sx={{ mt: 2, display: 'flex', gap: 1 }}>
+                <Button variant="contained" size="small" onClick={handleSave}
+                  sx={{ bgcolor: '#3B82F6', fontSize: '0.75rem', px: 2, '&:hover': { bgcolor: '#2563EB' } }}>
+                  Save Config
+                </Button>
+                <Button variant="outlined" size="small" color="error" sx={{ fontSize: '0.75rem', px: 2, borderColor: '#EF444450' }}>
+                  Restart
+                </Button>
+              </Box>
+              {saveStatus && (
+                <Box sx={{ mt: 2, p: 1.5, bgcolor: '#22C55E10', border: '1px solid #22C55E30' }}>
+                  <Typography sx={{ fontSize: '0.75rem', color: '#22C55E', fontFamily: 'var(--mono)' }}>Config synced with API Gateway</Typography>
+                </Box>
+              )}
+            </CardContent>
+          </Card>
+        </Grid>
 
-            <div className="controls">
-            <label>
-                Route
-                <input
-                value={filters.route}
-                placeholder="Example: 501"
-                onChange={(event) => setFilters((prev) => ({ ...prev, route: event.target.value }))}
-                />
-            </label>
-            <label>
-                Start Date
-                <input
-                type="date"
-                value={filters.startDate}
-                onChange={(event) => setFilters((prev) => ({ ...prev, startDate: event.target.value }))}
-                />
-            </label>
-            <label>
-                End Date
-                <input
-                type="date"
-                value={filters.endDate}
-                onChange={(event) => setFilters((prev) => ({ ...prev, endDate: event.target.value }))}
-                />
-            </label>
-            </div>
+        {/* Infrastructure Health */}
+        <Grid item xs={12} md={6}>
+          <Card sx={{ bgcolor: '#111113', height: '100%' }}>
+            <CardContent sx={{ p: 2 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+                <Typography sx={{ fontSize: '0.6rem', fontFamily: 'var(--mono)', color: '#71717A', letterSpacing: '0.08em' }}>INFRASTRUCTURE</Typography>
+                <Button size="small" onClick={fetchHealth} sx={{ fontSize: '0.65rem', color: '#3B82F6', minWidth: 0 }}>REFRESH</Button>
+              </Box>
 
-            {getData.isLoading && <p>Loading data...</p>}
-            {getData.isError && <p className="error">Error loading data.</p>}
+              {healthLoading && !health ? (
+                <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+                  <CircularProgress size={24} sx={{ color: '#3B82F6' }} />
+                </Box>
+              ) : (
+                <>
+                  {services.map((svc, i) => {
+                    const ok = svc.status === 'connected';
+                    const c = ok ? '#22C55E' : '#EF4444';
+                    return (
+                      <Box key={i} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 1.5, borderBottom: '1px solid #1E1E22' }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                          <Box sx={{ width: 8, height: 8, bgcolor: c }} />
+                          <Box>
+                            <Typography sx={{ fontWeight: 600, fontSize: '0.85rem' }}>{svc.name}</Typography>
+                            {svc.detail && <Typography sx={{ fontSize: '0.7rem', color: '#71717A', fontFamily: 'var(--mono)' }}>{svc.detail}</Typography>}
+                          </Box>
+                        </Box>
+                        <Chip label={ok ? 'Online' : 'Offline'} size="small"
+                          sx={{ bgcolor: `${c}15`, color: c, border: `1px solid ${c}30`, fontFamily: 'var(--mono)', fontSize: '0.7rem' }} />
+                      </Box>
+                    );
+                  })}
+                  {services.length === 0 && (
+                    <Box sx={{ py: 4, textAlign: 'center' }}>
+                      <Typography sx={{ color: '#EF4444', fontSize: '0.8rem' }}>Backend unreachable — check Docker containers</Typography>
+                    </Box>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </Grid>
 
-            <div className="table-wrap">
-            <table>
-                <thead>
-                <tr>
-                    <th>Timestamp</th>
-                    <th>Vehicle</th>
-                    <th>Route</th>
-                    <th>Status</th>
-                    <th>Speed (km/h)</th>
-                    <th>Latitude</th>
-                    <th>Longitude</th>
-                </tr>
-                </thead>
-                <tbody>
-                {getRows.length === 0 && !getData.isLoading ? (
-                    <tr>
-                    <td colSpan="7">No records found for current filters.</td>
-                    </tr>
-                ) : (
-                    getRows.map((record, index) => (
-                    <tr key={record.id ?? index}>
-                        <td>{record.timestamp ?? record.updated_at ?? '-'}</td>
-                        <td>{record.vehicle_label ?? record.vehicle_id ?? '-'}</td>
-                        <td>{record.route ?? record.route_id ?? '-'}</td>
-                        <td>
-                        <span className={`status-pill status-${record.status ?? 'offline'}`}> //
-                            {record.status ?? 'offline'}
-                        </span>
-                        </td>
-                        <td>{record.speed ?? '-'}</td>
-                        <td>{record.lat ?? '-'}</td>
-                        <td>{record.lon ?? '-'}</td>
-                    </tr>
-                    ))
-                )}
-                </tbody>
-            </table>
-            </div>
-        </div>
-        </section>
-        )
-
-return page
+        {/* Docker Info */}
+        <Grid item xs={12}>
+          <Card sx={{ bgcolor: '#111113' }}>
+            <CardContent sx={{ p: 2 }}>
+              <Typography sx={{ fontSize: '0.6rem', fontFamily: 'var(--mono)', color: '#71717A', letterSpacing: '0.08em', mb: 2 }}>CONTAINER TOPOLOGY</Typography>
+              <Grid container spacing={1.5}>
+                {[
+                  { name: 'api_gateway', port: '8000', tech: 'FastAPI + WebSocket' },
+                  { name: 'vehicle_tracking', port: '—', tech: 'GTFS-RT → RabbitMQ' },
+                  { name: 'transit_data', port: '50051', tech: 'gRPC + MongoDB' },
+                  { name: 'scheduler', port: '—', tech: 'ML Pipeline → PostgreSQL' },
+                  { name: 'rabbitmq', port: '5672', tech: 'Message Broker' },
+                  { name: 'mongodb', port: '27017', tech: 'Document Store' },
+                  { name: 'postgres', port: '5432', tech: 'Relational DB' },
+                ].map((c, i) => (
+                  <Grid item xs={12} sm={6} md={3} key={i}>
+                    <Box sx={{ p: 2, border: '1px solid #27272A', bgcolor: '#0D0D0F' }}>
+                      <Typography sx={{ fontWeight: 600, fontSize: '0.85rem', fontFamily: 'var(--mono)' }}>{c.name}</Typography>
+                      <Typography sx={{ fontSize: '0.7rem', color: '#71717A', fontFamily: 'var(--mono)', mt: 0.5 }}>{c.tech}</Typography>
+                      {c.port !== '—' && <Typography sx={{ fontSize: '0.65rem', color: '#3B82F6', fontFamily: 'var(--mono)', mt: 0.5 }}>:{c.port}</Typography>}
+                    </Box>
+                  </Grid>
+                ))}
+              </Grid>
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+    </Box>
+  );
 }

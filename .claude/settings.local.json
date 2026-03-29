@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install:*)",
+      "Bash(npx vite:*)",
+      "Bash(docker-compose up:*)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" \"https://www.miway.ca/GTFSRT/Vehicle/VehiclePositions.pb\")",
+      "Bash(curl -s \"http://localhost:8000/api/historical/?page=1&limit=3\")",
+      "Bash(curl -s \"http://localhost:8000/api/stats/\")",
+      "Bash(curl -s \"http://localhost:8000/api/health/\")"
+    ]
+  }
+}

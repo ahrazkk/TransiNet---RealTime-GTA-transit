@@ -1,0 +1,135 @@
+version: '3.8'
+
+services:
+  # -----------------------------------------------------
+  # Message Broker: RabbitMQ (Asynchronous IoT Buffering)
+  # -----------------------------------------------------
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: transit_rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: transit_admin
+      RABBITMQ_DEFAULT_PASS: secretpassword
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # -----------------------------------------------------
+  # NoSQL Database: MongoDB (High-Volume IoT Telemetry)
+  # -----------------------------------------------------
+  mongodb:
+    image: mongo:latest
+    container_name: transit_mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: mongo_admin
+      MONGO_INITDB_ROOT_PASSWORD: secretpassword
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -----------------------------------------------------
+  # Relational Database: PostgreSQL (ACID Schedules)
+  # -----------------------------------------------------
+  postgres:
+    image: postgres:15
+    container_name: transit_postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: transit_admin
+      POSTGRES_PASSWORD: secretpassword
+      POSTGRES_DB: transit_schedules
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U transit_admin -d transit_schedules"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -----------------------------------------------------
+  # Application Microservices (Python)
+  # -----------------------------------------------------
+  vehicle_tracking:
+    build:
+      context: ./vehicle_tracking_service
+    container_name: transit_tracking_service
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_USER=transit_admin
+      - RABBITMQ_PASS=secretpassword
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  transit_data:
+    build:
+      context: ./transit_data_service
+    container_name: transit_data_service
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_USER=transit_admin
+      - RABBITMQ_PASS=secretpassword
+      - MONGO_URI=mongodb://mongo_admin:secretpassword@mongodb:27017/
+      - PYTHONUNBUFFERED=1
+    ports:
+      - "50051:50051"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+
+  scheduler_service:
+    build:
+      context: ./scheduler_service
+    container_name: transit_scheduler_service
+    environment:
+      - GRPC_HOST=transit_data
+      - PG_HOST=postgres
+      - PG_USER=transit_admin
+      - PG_PASS=secretpassword
+      - PG_DB=transit_schedules
+      - MONGO_URI=mongodb://mongo_admin:secretpassword@mongodb:27017/
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      transit_data:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+
+  api_gateway:
+    build:
+      context: ./api_gateway
+    container_name: transit_api_gateway
+    ports:
+      - "8000:8000"
+    environment:
+      - MONGO_URI=mongodb://mongo_admin:secretpassword@mongodb:27017/
+      - PG_HOST=postgres
+      - PG_USER=transit_admin
+      - PG_PASS=secretpassword
+      - PG_DB=transit_schedules
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_USER=transit_admin
+      - RABBITMQ_PASS=secretpassword
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+volumes:
+  mongodb_data:
+  postgres_data:
